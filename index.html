@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOOM: Quiet Halls — Exploration Build</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b12;color:#e8e8dc;font-family:Consolas,monospace}
+#game{display:block;width:100vw;height:100vh;image-rendering:pixelated}
+#hud{position:fixed;inset:16px 18px auto;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 5px #000;font-size:14px;letter-spacing:1px}
+.pill{background:#101923cc;border:1px solid #71808a66;padding:9px 12px;border-radius:4px}
+#hint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#101923dd;border:1px solid #8c9a9a66;padding:12px 18px;max-width:min(90vw,650px);text-align:center;line-height:1.5}
+#intro{position:fixed;inset:0;background:radial-gradient(ellipse,#182631ee,#05080df5);display:grid;place-items:center;padding:24px}
+.panel{max-width:620px;border:1px solid #778d91;padding:30px;background:#0b1119eF;box-shadow:0 20px 90px #000;text-align:center}
+h1{font-size:clamp(28px,6vw,52px);letter-spacing:5px;margin:0 0 10px;color:#c6d9d3}
+p{color:#aab8b6;line-height:1.7}.btn{background:#b8d0c4;color:#101719;border:0;padding:13px 25px;font: bold 15px Consolas;cursor:pointer;letter-spacing:2px}.btn:hover{background:#fff}
+#toast{position:fixed;top:18%;left:50%;transform:translateX(-50%);padding:12px 18px;background:#0b131deF;border:1px solid #9ab5a5;opacity:0;transition:opacity .2s;pointer-events:none}
+#map{position:fixed;right:18px;bottom:82px;width:144px;height:144px;opacity:.8;border:1px solid #81938b66;background:#0a1018aa}
+@media(max-width:600px){#hud{font-size:11px;inset:8px}#map{width:105px;height:105px;right:8px;bottom:82px}.pill{padding:7px}}
+</style></head>
+<body>
+<canvas id="game"></canvas><canvas id="map" width="144" height="144"></canvas>
+<div id="hud"><div class="pill">QUIET HALLS <span style="color:#8eaaa0">/ EXPLORATION</span></div><div class="pill" id="stats">SHARDS 0/4 · KEY: NO</div></div>
+<div id="hint">WASD move · Mouse / ← → look · E interact · Shift sprint</div><div id="toast"></div>
+<div id="intro"><div class="panel"><h1>QUIET HALLS</h1><p>A small first-person exploration game built as a peaceful reinterpretation.<br>No weapons, combat, enemies or gore. Explore the old halls, collect four light shards, find the brass key and open the exit.</p><p><b>WASD</b> move · <b>Mouse</b> look · <b>E</b> interact · <b>Shift</b> sprint · <b>Esc</b> release mouse</p><button class="btn" id="start">ENTER THE HALLS</button></div></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d'),mapC=document.getElementById('map'),mctx=mapC.getContext('2d');
+const hint=document.getElementById('hint'),stats=document.getElementById('stats'),toast=document.getElementById('toast');
+let W=0,H=0,zbuf=[],started=false,keys={},mouse=false,toastTimer=0;
+function resize(){W=c.width=Math.max(320,innerWidth);H=c.height=Math.max(240,innerHeight);c.style.width=innerWidth+'px';c.style.height=innerHeight+'px'}
+addEventListener('resize',resize);resize();
+const world=[
+"1111111111111111",
+"1000000000000001",
+"1020011001100201",
+"1000010000100001",
+"1111010110101111",
+"1000010000100001",
+"1020010000100201",
+"1000000000000001",
+"1110111111101111",
+"1000100000100001",
+"1020102000100201",
+"1000000000000001",
+"1111011110111111",
+"1000010000100001",
+"1000000000000001",
+"1111111111111111"
+].map(r=>r.split('').map(Number));
+const tile=world[0].length;
+let player={x:1.7,y:1.7,a:.15};
+const items=[
+{x:4.5,y:1.5,type:'shard',got:false,name:'Blue light shard'},
+{x:13.5,y:3.5,type:'shard',got:false,name:'Blue light shard'},
+{x:2.5,y:10.5,type:'shard',got:false,name:'Blue light shard'},
+{x:13.5,y:13.5,type:'shard',got:false,name:'Blue light shard'},
+{x:7.5,y:7.5,type:'key',got:false,name:'Brass key'},
+{x:14.5,y:14.5,type:'exit',got:false,name:'Exit door'}
+];
+let doorOpen=false,shards=0,won=false;
+function wall(x,y){if(y<0||x<0||y>=world.length||x>=world[0].length)return 1;return world[y][x]===1?1:0}
+function say(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.opacity=0,2100)}
+function updateHud(){stats.textContent='SHARDS '+shards+'/4 · KEY: '+(items.find(i=>i.type==='key').got?'YES':'NO')}
+function cast(a){let sn=Math.sin(a),cs=Math.cos(a),d=0,hit=0,side=0;while(d<24){d+=.025;let x=player.x+cs*d,y=player.y+sn*d;if(wall(Math.floor(x),Math.floor(y))){hit=1;break}}return {d:Math.max(.001,d*Math.cos(a-player.a)),x:player.x+cs*d,y:player.y+sn*d,side:Math.abs(sn)>Math.abs(cs)?1:0,hit}}
+function render(){
+const sky=ctx.createLinearGradient(0,0,0,H/2);sky.addColorStop(0,'#101b2a');sky.addColorStop(1,'#34414a');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H/2);
+const floor=ctx.createLinearGradient(0,H/2,0,H);floor.addColorStop(0,'#272b2c');floor.addColorStop(1,'#090d12');ctx.fillStyle=floor;ctx.fillRect(0,H/2,W,H/2);
+const fov=Math.PI/2.9,cols=Math.min(W,900),step=W/cols;zbuf.length=cols;
+for(let i=0;i<cols;i++){let a=player.a-fov/2+(i/cols)*fov,r=cast(a),dist=r.d;zbuf[i]=dist;let hh=Math.min(H*2,H/(dist*.82)),top=(H-hh)/2;let shade=Math.max(28,190-dist*13);if(r.side)shade*=.72;let stripe=(Math.floor((r.side?r.y:r.x)*7)%2)*9;ctx.fillStyle='rgb('+Math.floor(shade*.75+stripe)+','+Math.floor(shade*.86+stripe)+','+Math.floor(shade*.82+stripe)+')';ctx.fillRect(i*step,top,step+1,hh);ctx.fillStyle='rgba(0,0,0,.12)';ctx.fillRect(i*step,top,step+1,2)}
+// glowing collectible sprites
+for(const it of items){if(it.got||it.type==='exit'&&doorOpen)continue;let dx=it.x-player.x,dy=it.y-player.y,dist=Math.hypot(dx,dy),ang=Math.atan2(dy,dx)-player.a;while(ang>Math.PI)ang-=Math.PI*2;while(ang< -Math.PI)ang+=Math.PI*2;if(Math.abs(ang)>fov*.62||dist<.15)continue;let sx=(.5+ang/fov)*W,size=Math.min(H*.7,H/(dist*.8)),sy=H/2;let idx=Math.floor(sx/step);if(idx<0||idx>=cols||dist*Math.cos(ang)>zbuf[idx])continue;
+ctx.save();ctx.translate(sx,sy);ctx.shadowBlur=size*.22;ctx.shadowColor=it.type==='shard'?'#7ceaff':it.type==='key'?'#e9c879':'#a8e8c2';ctx.fillStyle=ctx.shadowColor;
+if(it.type==='shard'){ctx.beginPath();ctx.moveTo(0,-size*.34);ctx.lineTo(size*.12,-size*.05);ctx.lineTo(0,size*.28);ctx.lineTo(-size*.12,-size*.05);ctx.closePath();ctx.fill()}
+else{ctx.beginPath();ctx.arc(0,-size*.12,size*.12,0,Math.PI*2);ctx.fill();ctx.fillRect(-size*.035,0,size*.07,size*.25);ctx.fillRect(0,size*.17,size*.16,size*.06)}
+ctx.restore()}
+drawMap();
+}
+function drawMap(){mctx.clearRect(0,0,144,144);let s=9;for(let y=0;y<world.length;y++)for(let x=0;x<world[y].length;x++){mctx.fillStyle=world[y][x]?'#62716d':'#18232b';mctx.fillRect(x*s,y*s,s-1,s-1)}for(const it of items)if(!it.got){mctx.fillStyle=it.type==='shard'?'#7ceaff':it.type==='key'?'#e9c879':'#a8e8c2';mctx.fillRect(it.x*s-2,it.y*s-2,4,4)}mctx.fillStyle='#fff';mctx.beginPath();mctx.arc(player.x*s,player.y*s,3,0,Math.PI*2);mctx.fill();mctx.strokeStyle='#fff';mctx.beginPath();mctx.moveTo(player.x*s,player.y*s);mctx.lineTo((player.x+Math.cos(player.a)*.8)*s,(player.y+Math.sin(player.a)*.8)*s);mctx.stroke()}
+function move(dt){let speed=(keys.ShiftLeft||keys.ShiftRight?3.5:2.2)*dt,dx=0,dy=0;if(keys.KeyW||keys.ArrowUp){dx+=Math.cos(player.a)*speed;dy+=Math.sin(player.a)*speed}if(keys.KeyS||keys.ArrowDown){dx-=Math.cos(player.a)*speed;dy-=Math.sin(player.a)*speed}if(keys.KeyA){dx+=Math.cos(player.a-Math.PI/2)*speed;dy+=Math.sin(player.a-Math.PI/2)*speed}if(keys.KeyD){dx+=Math.cos(player.a+Math.PI/2)*speed;dy+=Math.sin(player.a+Math.PI/2)*speed}let nx=player.x+dx,ny=player.y+dy;if(!wall(Math.floor(nx+.18*Math.sign(dx)),Math.floor(player.y)))player.x=nx;if(!wall(Math.floor(player.x),Math.floor(ny+.18*Math.sign(dy))))player.y=ny;if(keys.ArrowLeft)player.a-=dt*1.8;if(keys.ArrowRight)player.a+=dt*1.8}
+function interact(){let near=items.filter(i=>!i.got&&Math.hypot(i.x-player.x,i.y-player.y)<1.25).sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))[0];if(!near){say('Nothing nearby to interact with.');return}if(near.type==='shard'){near.got=true;shards++;say('A light shard joins your collection.');updateHud()}else if(near.type==='key'){near.got=true;say('You found the brass key. The exit can now be opened.');updateHud()}else if(near.type==='exit'){if(shards===4&&items.find(i=>i.type==='key').got){doorOpen=true;won=true;hint.textContent='YOU FOUND YOUR WAY OUT — Press R to explore again';say('The old door opens. You made it through the quiet halls.')}else say('The exit needs four light shards and the brass key.')}}
+function reset(){player={x:1.7,y:1.7,a:.15};items.forEach(i=>i.got=false);shards=0;doorOpen=false;won=false;hint.textContent='WASD move · Mouse / ← → look · E interact · Shift sprint';updateHud();say('The halls are ready to explore again.')}
+let last=0;function loop(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;if(started){move(dt);render()}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&started)interact();if(e.code==='KeyR'&&won)reset();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+c.addEventListener('click',()=>{if(started)c.requestPointerLock?.()});
+document.addEventListener('pointerlockchange',()=>{mouse=document.pointerLockElement===c});
+document.addEventListener('mousemove',e=>{if(mouse)player.a+=e.movementX*.0022});
+document.getElementById('start').onclick=()=>{started=true;document.getElementById('intro').style.display='none';c.requestPointerLock?.();hint.textContent='WASD move · Mouse / ← → look · E interact · Shift sprint';say('Find the four blue shards and the brass key.')};
+updateHud();
+})();
+</script></body></html>
